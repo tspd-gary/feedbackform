@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>維修案件回報系統 (OCR文字辨識版)</title>
+    <!-- 引入 QR Code 掃描套件 -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <!-- 引入 OCR 文字辨識套件 -->
+    <script src="https://unpkg.com/tesseract.js@v2.1.0/dist/tesseract.min.js"></script>
+
+    <style>
+        :root {
+            --primary-color: #006ce1;
+            --bg-color: #f4f4f4;
+            --border-color: #ccc;
+            --success-color: #28a745;
+            --error-color: #d93025;
+            --error-bg: #ffe6e6;
+        }
+        body {
+            font-family: "Microsoft JhengHei", "Segoe UI", sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+        h2 {
+            text-align: center;
+            color: var(--primary-color);
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 10px;
+        }
+        .control-panel {
+            background-color: #eef6ff;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border: 1px solid #d1e3fa;
+        }
+        .upload-area {
+            background-color: #fff;
+            border: 2px dashed #aaa;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 15px;
+            text-align: center;
+            position: relative;
+        }
+        .upload-area:hover {
+            border-color: var(--primary-color);
+            background-color: #f9f9f9;
+        }
+        .upload-msg {
+            font-size: 14px;
+            color: #666;
+            margin-left: 10px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+            display: flex;
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+        .form-group label {
+            width: 240px;
+            font-weight: bold;
+            padding-top: 8px;
+            text-align: right;
+            margin-right: 15px;
+            font-size: 14px;
+        }
+        .required-mark {
+            color: var(--error-color);
+            font-size: 12px;
+            margin-left: 2px;
+            font-weight: normal;
+        }
+        .form-group .input-wrapper {
+            flex: 1;
+            min-width: 300px;
+            display: flex;
+            gap: 5px;
+        }
+        input[type="text"], select, textarea, input[list] {
+            width: 100%;
+            padding: 8px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            font-size: 14px;
+            box-sizing: border-box;
+            transition: border 0.3s, background 0.3s;
+        }
+        textarea {
+            height: 80px;
+            resize: vertical;
+        }
+        input:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 5px rgba(0,108,225, 0.3);
+        }
+        .error-field {
+            border: 2px solid var(--error-color) !important;
+            background-color: var(--error-bg) !important;
+        }
+        
+        /* 掃描按鈕樣式 */
+        .scan-btn {
+            background-color: #6c757d;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            padding: 0 10px;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+        .scan-btn:hover {
+            background-color: #5a6268;
+        }
+
+        /* QR Code 掃描視窗 */
+        #scannerModal {
+            display: none;
+            position: fixed;
+            z-index: 9999;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.8);
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        #reader {
+            width: 100%;
+            max-width: 500px;
+            background: white;
+            padding: 10px;
+            border-radius: 8px;
+        }
+
+        /* OCR 文字辨識視窗 */
+        #ocrModal {
+            display: none;
+            position: fixed;
+            z-index: 9999;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            flex-direction: column;
+            align-items: center;
+        }
+        #ocrVideoContainer {
+            position: relative;
+            width: 100%;
+            height: 80%;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        #ocrVideo {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        /* OCR 掃描框 (長條型) */
+        .ocr-overlay {
+            position: absolute;
+            width: 85%;
+            height: 60px; /* 長條型高度 */
+            border: 2px solid #00ff00;
+            box-shadow: 0 0 0 100vh rgba(0, 0, 0, 0.6); /* 讓周圍變暗 */
+            z-index: 10;
+        }
+        .ocr-hint {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -250%); /* 移到框框上方 */
+            color: #00ff00;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px black;
+            z-index: 11;
+            white-space: nowrap;
+        }
+        .ocr-controls {
+            height: 20%;
+            width: 100%;
+            background: #222;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+        }
+        .btn-capture {
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            background: white;
+            border: 4px solid #ccc;
+            cursor: pointer;
+        }
+        .btn-capture:active {
+            background: #eee;
+            transform: scale(0.95);
+        }
+        .close-scanner {
+            padding: 10px 20px;
+            background: #d93025;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        #ocrStatus {
+            position: absolute;
+            bottom: 25%;
+            color: white;
+            background: rgba(0,0,0,0.7);
+            padding: 5px 10px;
+            border-radius: 4px;
+            display: none;
+        }
+
+        .btn-area {
+            text-align: center;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #eee;
+        }
+        button {
+            padding: 12px 40px;
+            font-size: 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.3s;
+            margin: 5px;
+        }
+        .btn-copy { background-color: var(--primary-color); color: white; }
+        .btn-copy:hover { background-color: #005bb5; }
+        .btn-clear { background-color: #6c757d; color: white; }
+        .btn-clear:hover { background-color: #5a6268; }
+        .btn-save { background-color: var(--success-color); color: white; }
+        .btn-save:hover { background-color: #218838; }
+
+        .dynamic-field { display: none; }
+        .dynamic-field.active { display: flex; animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+        .auto-filled { background-color: #e8f5e9; border-color: #81c784; transition: background-color 1s; }
+    </style>
+</head>
+<body>
+
+<!-- QR Code 掃描視窗 (給 RMA 用) -->
+<div id="scannerModal">
+    <div id="reader"></div>
+    <button class="close-scanner" onclick="closeScanner()">❌ 關閉</button>
+</div>
+
+<!-- OCR 文字辨識視窗 (給 型號/序號 用) -->
+<div id="ocrModal">
+    <div id="ocrVideoContainer">
+        <video id="ocrVideo" autoplay playsinline></video>
+        <div class="ocr-overlay"></div>
+        <div class="ocr-hint">請將文字對準綠框</div>
+        <div id="ocrStatus">辨識中...請稍候</div>
+    </div>
+    <div class="ocr-controls">
+        <button class="close-scanner" onclick="closeOCR()">取消</button>
+        <button class="btn-capture" onclick="captureAndRecognize()"></button>
+    </div>
+    <!-- 隱藏的 Canvas 用於影像處理 -->
+    <canvas id="ocrCanvas" style="display:none;"></canvas>
+</div>
+
+<div class="container">
+    <h2>維修案件回報系統</h2>
+
+    <!-- 頂部控制區 -->
+    <div class="control-panel">
+        <div class="upload-area">
+            <label for="txtUpload" style="cursor:pointer; font-weight:bold; color:var(--primary-color);">
+                📂 點擊上傳硬體資訊 (.txt)
+            </label>
+            <input type="file" id="txtUpload" accept=".txt" style="display:none;" onchange="handleFileUpload(event)">
+            <span id="uploadStatus" class="upload-msg">尚未選擇檔案</span>
+        </div>
+
+        <div class="form-group">
+            <label for="reportType" style="font-size:16px; color:#d93025;">* 報案類型/問題：</label>
+            <div class="input-wrapper">
+                <select id="reportType" onchange="renderForm()">
+                    <option value="">-- 請選擇報案類型 --</option>
+                    <option value="hw">技術支援 - 硬體</option>
+                    <option value="sw">技術支援 - 軟體</option>
+                    <option value="win_test">技術支援 - Windows測程相關</option>
+                    <option value="chrome_test">技術支援 - Chrome測程相關</option>
+                    <option value="multi_repair">多修案件回報</option>
+                    <option value="safety">危安通報</option>
+                    <option value="cid">CID判定</option>
+                    <option value="share">維修分享</option>
+                    <option value="suggestion">改善建議</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <!-- 表單區域 -->
+    <div id="formContainer"></div>
+
+    <!-- 按鈕區 -->
+    <div class="btn-area">
+        <button class="btn-copy" onclick="copyToClipboard()">複製內容到剪貼簿</button>
+        <button class="btn-clear" onclick="resetForm()">清除重填</button>
+        <button class="btn-save" onclick="saveToTxt()">儲存成txt檔</button>
+    </div>
+</div>
+
+<script>
+    let importedData = {};
+    let html5QrcodeScanner = null;
+    let currentScanFieldId = null;
+    let ocrStream = null;
+
+    // --- 1. 定義所有欄位資料庫 ---
+    // scanType: 'qrcode' (方形掃描, 自動) | 'text' (長條形掃描, 拍照辨識)
+    const fieldsDB = {
+        "station": { 
+            label: "站點", 
+            hint: "請選擇或輸入站點", 
+            type: "datalist", 
+            options: [
+                "台北客服", "台中客服", "SQM", "師大皇家", "光華皇家", "板橋皇家", 
+                "士林皇家", "中壢皇家", "新竹皇家", "英才皇家", "文心皇家", 
+                "台南皇家", "嘉義皇家", "建國皇家", "左營皇家", "宜蘭皇家", 
+                "合工", "台北廣承", "桃園SKD", "台中廣承", "台南鵬鈞", 
+                "高雄鵬鈞", "斯維特"
+            ] 
+        },
+        "engineer": { label: "工程師", hint: "CRM與SQM可免填", type: "text" },
+        "ext": { label: "分機", hint: "CRM與SQM可免填", type: "text" },
+        
+        // RMA 維持 QR Code / Barcode 掃描
+        "rma": { label: "RMA No", hint: "CRM與SQM可免填", type: "text", scanType: 'qrcode' },
+        
+        // 型號與序號 改為 OCR 文字辨識
+        "model": { label: "整機型號", hint: "", type: "text", scanType: 'text' },
+        "sn": { label: "整機序號", hint: "", type: "text", scanType: 'text' },
+        
+        "bios": { label: "BIOS版本", hint: "例如: B3605CCA.303", type: "text" },
+        "repair_count": { label: "維修次數(含此次進場)", hint: "僅多修案件回報需要填寫", type: "text" },
+        "subject": { label: "問題主旨", hint: "主要問題點(簡述)", type: "text" },
+        "content": { label: "問題內容", hint: "報案問題的內容及備註", type: "textarea" },
+        "tests": { label: "工程師做了哪些測試?", hint: "此次進場有做了哪些測試、排除", type: "textarea" },
+        "adt_log": { label: "ADT/WTP/WAT Log檔", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "cdt_log": { label: "CDT/CPTI/CTP Log檔", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "os": { label: "作業系統", hint: "例如: Windows 11 24H2", type: "text" },
+        "os_build": { label: "作業系統版本 (OS組建)", hint: "例如: 26200.7462", type: "text" },
+        "asus_interface": { label: "ASUS System Control Interface", hint: "視問題點填寫", type: "text" },
+        "armoury_crate": { label: "Armoury Crate 版本", hint: "視問題點填寫", type: "text" },
+        "myasus": { label: "My ASUS 版本", hint: "視問題點填寫", type: "text" },
+        "driver_internal": { label: "內顯驅動版本", hint: "視問題點填寫", type: "text" },
+        "driver_external": { label: "獨顯驅動版本", hint: "視問題點填寫", type: "text" },
+        "driver_wifi": { label: "Wi-Fi驅動版本", hint: "視問題點填寫", type: "text" },
+        "driver_audio": { label: "音效驅動版本", hint: "視問題點填寫", type: "text" },
+        "driver_bt": { label: "藍牙驅動版本", hint: "視問題點填寫", type: "text" },
+        "has_3rd_party": { label: "機台內是否有加/換裝第三方硬體", hint: "Y/N", type: "select", options: ["N", "Y"] },
+        "detail_3rd_party": { label: "第三方硬體廠牌、型號、容量", hint: "例如: Kingston DDR5 4800 16G RAM", type: "text" },
+        "ext_device_brand": { label: "外部異常設備廠牌", hint: "例如: j5create", type: "text" },
+        "ext_device_model": { label: "外部異常設備型號", hint: "例如: JCD403 Type-C Hub", type: "text" },
+        "game_name": { label: "異戰軟體名稱", hint: "例如: 特戰英豪", type: "text" },
+        "game_ver": { label: "異戰軟體版本", hint: "例如: 8.05", type: "text" },
+        "reproduce": { label: "是否有依照情境複製到", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "scenario_hw": { label: "異常發生情境 - 硬體", hint: "例如: 接上Hub後...", type: "textarea" },
+        "scenario_sw": { label: "異常發生情境 - 軟體", hint: "例如: 玩遊戲約30分鐘...", type: "textarea" },
+        "frequency": { label: "異常發生頻率", hint: "例如: 百分百發生", type: "text" },
+        "photo_internal": { label: "異常現象相關照片(內部危安)", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "photo_abnormal": { label: "異常現象相關照片", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "photo_6sides": { label: "機台外部六面照(外部危安)", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "photo_6sides_cid": { label: "機台外部六面照(CID)", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "safety_record": { label: "危安記錄表", hint: "Y/N", type: "select", options: ["Y", "N"] },
+        "repair_history_1": { label: "第一修進場日期/問題點/維修內容", hint: "", type: "textarea" },
+        "repair_history_2": { label: "第二修進場日期/問題點/維修內容", hint: "", type: "textarea" },
+        "share_point": { label: "分享的點", hint: "", type: "textarea" },
+        "optimize_content": { label: "發現優化的內容(簡述)", hint: "", type: "textarea" }
+    };
+
+    const requiredRules = {
+        "hw": ["station", "rma", "model", "sn", "subject", "content", "tests", "bios", "os", "os_build", "asus_interface", "armoury_crate", "myasus", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "has_3rd_party", "reproduce", "scenario_hw", "frequency"],
+        "sw": ["station", "rma", "model", "sn", "subject", "content", "tests", "bios", "os", "os_build", "asus_interface", "armoury_crate", "myasus", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "has_3rd_party", "reproduce", "scenario_sw", "frequency"],
+        "win_test": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "tests", "adt_log", "bios", "os", "os_build", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "game_name", "game_ver", "frequency"],
+        "chrome_test": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "tests", "cdt_log", "os", "os_build"],
+        "multi_repair": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "tests", "bios", "os", "os_build", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "has_3rd_party", "reproduce", "scenario_hw", "frequency"],
+        "safety": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "safety_record"], 
+        "cid": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "photo_abnormal", "photo_6sides_cid"],
+        "share": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "tests", "share_point"],
+        "suggestion": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "tests", "optimize_content"]
+    };
+
+    const categoryRules = {
+        "common": ["station", "engineer", "ext", "rma", "model", "sn", "subject", "content", "tests"],
+        "hw": ["bios", "os", "os_build", "asus_interface", "armoury_crate", "myasus", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "has_3rd_party", "detail_3rd_party", "ext_device_brand", "ext_device_model", "reproduce", "scenario_hw", "frequency"],
+        "sw": ["bios", "os", "os_build", "asus_interface", "armoury_crate", "myasus", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "has_3rd_party", "detail_3rd_party", "game_name", "game_ver", "reproduce", "scenario_sw", "frequency"],
+        "win_test": ["adt_log", "bios", "os", "os_build", "asus_interface", "armoury_crate", "myasus", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "game_name", "game_ver", "reproduce", "scenario_sw", "frequency"],
+        "chrome_test": ["cdt_log", "os", "os_build"],
+        "multi_repair": ["repair_count", "bios", "os", "os_build", "asus_interface", "armoury_crate", "myasus", "driver_internal", "driver_external", "driver_wifi", "driver_audio", "driver_bt", "has_3rd_party", "detail_3rd_party", "ext_device_brand", "ext_device_model", "scenario_hw", "frequency", "repair_history_1", "repair_history_2"],
+        "safety": ["os", "os_build", "asus_interface", "photo_internal", "photo_6sides", "safety_record"],
+        "cid": ["photo_internal", "photo_abnormal", "photo_6sides_cid", "safety_record"],
+        "share": ["os", "os_build", "share_point"],
+        "suggestion": ["os", "os_build", "optimize_content"]
+    };
+
+    // --- 3. 檔案上傳與解析 ---
+    function handleFileUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        document.getElementById('uploadStatus').innerText = "讀取中...";
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            parseTxtAndStore(e.target.result);
+            document.getElementById('uploadStatus').innerText = "✅ 已讀取: " + file.name;
+            document.getElementById('uploadStatus').style.color = "green";
+        };
+        reader.readAsText(file);
+    }
+
+    function parseTxtAndStore(text) {
+        const txtMapping = {
+            "作業系統": "os", "作業系統版本 (OS組建)": "os_build", "電腦型號": "model", "序號": "sn",
+            "BIOS版本": "bios", "內顯驅動版本": "driver_internal", "獨顯驅動版本": "driver_external",
+            "音效驅動版本": "driver_audio", "WLAN驅動版本": "driver_wifi", "藍牙驅動版本": "driver_bt",
+            "ASUS System Control Interface 驅動版本": "asus_interface", "MyASUS 版本": "myasus", "Armoury Crate 版本": "armoury_crate"
+        };
+        const lines = text.split('\n');
+        lines.forEach(line => {
+            const splitIndex = line.indexOf(':');
+            if (splitIndex === -1) return;
+            const key = line.substring(0, splitIndex).trim();
+            let value = line.substring(splitIndex + 1).trim();
+            value = value.replace(/\s*\(.*?\)/g, "").trim();
+            if (txtMapping[key] === "model") {
+                const parts = value.split(/\s+/);
+                if (parts.length > 0) { value = parts[parts.length - 1]; }
+            }
+            if (txtMapping[key]) { importedData[txtMapping[key]] = value; }
+        });
+        fillCurrentForm();
+    }
+
+    function fillCurrentForm() {
+        for (const [key, value] of Object.entries(importedData)) {
+            const inputEl = document.getElementById("field_" + key);
+            if (inputEl) {
+                inputEl.value = value;
+                inputEl.classList.add("auto-filled");
+                setTimeout(() => inputEl.classList.remove("auto-filled"), 2000);
+            }
+        }
+    }
+
+    // --- 4. 渲染表單 ---
+    function renderForm() {
+        const type = document.getElementById("reportType").value;
+        const container = document.getElementById("formContainer");
+        container.innerHTML = ""; 
+
+        if (!type) return;
+
+        let fieldsToShow = [...categoryRules.common];
+        if (categoryRules[type]) {
+            fieldsToShow = fieldsToShow.concat(categoryRules[type]);
+        }
+
+        const currentRequired = requiredRules[type] || [];
+
+        fieldsToShow.forEach(fieldId => {
+            const fieldData = fieldsDB[fieldId];
+            if (!fieldData) return;
+
+            const rowDiv = document.createElement("div");
+            rowDiv.className = "form-group dynamic-field active";
+            rowDiv.dataset.id = fieldId;
+
+            const label = document.createElement("label");
+            let labelText = fieldData.label;
+            
+            if (currentRequired.includes(fieldId)) {
+                labelText += "<span class='required-mark'>(*必填)</span>";
+            }
+            if (type === 'safety' && (fieldId === 'photo_internal' || fieldId === 'photo_6sides')) {
+                 labelText += "<span class='required-mark'>(*擇一必填)</span>";
+            }
+
+            label.innerHTML = labelText + "：";
+            rowDiv.appendChild(label);
+
+            const inputWrapper = document.createElement("div");
+            inputWrapper.className = "input-wrapper";
+
+            let inputEl;
+            if (fieldData.type === "textarea") {
+                inputEl = document.createElement("textarea");
+            } else if (fieldData.type === "select") {
+                inputEl = document.createElement("select");
+                let defaultOpt = document.createElement("option");
+                defaultOpt.value = "";
+                defaultOpt.text = "-- 請選擇 --";
+                inputEl.appendChild(defaultOpt);
+                fieldData.options.forEach(opt => {
+                    let option = document.createElement("option");
+                    option.value = opt;
+                    option.text = opt;
+                    inputEl.appendChild(option);
+                });
+            } else if (fieldData.type === "datalist") {
+                inputEl = document.createElement("input");
+                inputEl.setAttribute("list", "list_" + fieldId);
+                inputEl.type = "text";
+                let datalist = document.createElement("datalist");
+                datalist.id = "list_" + fieldId;
+                fieldData.options.forEach(opt => {
+                    let option = document.createElement("option");
+                    option.value = opt;
+                    datalist.appendChild(option);
+                });
+                inputWrapper.appendChild(datalist);
+            } else {
+                inputEl = document.createElement("input");
+                inputEl.type = "text";
+            }
+
+            inputEl.id = "field_" + fieldId;
+            if (fieldData.hint) inputEl.placeholder = fieldData.hint;
+
+            inputEl.addEventListener('input', function() { this.classList.remove('error-field'); });
+            inputEl.addEventListener('change', function() { this.classList.remove('error-field'); });
+
+            inputWrapper.appendChild(inputEl);
+
+            // 判斷要顯示哪種掃描按鈕
+            if (fieldData.scanType) {
+                const scanBtn = document.createElement("button");
+                scanBtn.className = "scan-btn";
+                if (fieldData.scanType === 'qrcode') {
+                    scanBtn.innerHTML = "📷 掃描";
+                    scanBtn.onclick = function() { openScanner(fieldId); };
+                } else if (fieldData.scanType === 'text') {
+                    scanBtn.innerHTML = "📸 辨識文字";
+                    scanBtn.onclick = function() { openOCRScanner(fieldId); };
+                }
+                inputWrapper.appendChild(scanBtn);
+            }
+
+            rowDiv.appendChild(inputWrapper);
+            container.appendChild(rowDiv);
+        });
+
+        fillCurrentForm();
+    }
+
+    // --- 5.1 QR Code 掃描功能 (RMA) ---
+    function openScanner(fieldId) {
+        currentScanFieldId = fieldId;
+        const modal = document.getElementById("scannerModal");
+        modal.style.display = "flex";
+        if (html5QrcodeScanner) { html5QrcodeScanner.clear(); }
+        html5QrcodeScanner = new Html5QrcodeScanner(
+            "reader", { fps: 10, qrbox: {width: 250, height: 250} }, false
+        );
+        html5QrcodeScanner.render(onScanSuccess, (err)=>{});
+    }
+
+    function onScanSuccess(decodedText, decodedResult) {
+        if (currentScanFieldId) {
+            const inputEl = document.getElementById("field_" + currentScanFieldId);
+            if (inputEl) {
+                inputEl.value = decodedText;
+                inputEl.classList.remove('error-field');
+                inputEl.classList.add("auto-filled");
+                setTimeout(() => inputEl.classList.remove("auto-filled"), 2000);
+            }
+        }
+        closeScanner();
+    }
+
+    function closeScanner() {
+        document.getElementById("scannerModal").style.display = "none";
+        if (html5QrcodeScanner) { html5QrcodeScanner.clear(); }
+    }
+
+    // --- 5.2 OCR 文字辨識功能 (型號/序號) ---
+    async function openOCRScanner(fieldId) {
+        currentScanFieldId = fieldId;
+        const modal = document.getElementById("ocrModal");
+        modal.style.display = "flex";
+        
+        const video = document.getElementById("ocrVideo");
+        try {
+            ocrStream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: "environment" } 
+            });
+            video.srcObject = ocrStream;
+        } catch (err) {
+            alert("無法開啟相機，請確認權限或使用 HTTPS 連線。");
+            closeOCR();
+        }
+    }
+
+    function closeOCR() {
+        document.getElementById("ocrModal").style.display = "none";
+        document.getElementById("ocrStatus").style.display = "none";
+        if (ocrStream) {
+            ocrStream.getTracks().forEach(track => track.stop());
+            ocrStream = null;
+        }
+    }
+
+    function captureAndRecognize() {
+        const video = document.getElementById("ocrVideo");
+        const canvas = document.getElementById("ocrCanvas");
+        const status = document.getElementById("ocrStatus");
+        
+        if (!video.videoWidth) return;
+
+        status.innerText = "影像處理與辨識中...";
+        status.style.display = "block";
+
+        // 設定 Canvas 大小與 Video 相同
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        // 計算綠色框框在實際影像中的位置
+        // 綠框寬度 85%, 高度 60px (CSS設定)，位於正中央
+        const rectWidth = canvas.width * 0.85;
+        // 由於 CSS height 是 px，這裡需換算比例，或簡單取中央一條
+        // 為了簡化，我們取中央 15% 高度
+        const rectHeight = canvas.height * 0.15; 
+        const startX = (canvas.width - rectWidth) / 2;
+        const startY = (canvas.height - rectHeight) / 2;
+
+        // 擷取框框內的影像
+        const imageData = ctx.getImageData(startX, startY, rectWidth, rectHeight);
+        
+        // --- 影像預處理 (轉灰階 + 增強對比) ---
+        // 這能大幅提升 Tesseract 準確度
+        const data = imageData.data;
+        for (let i = 0; i < data.length; i += 4) {
+            // 轉灰階
+            const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
+            // 二值化 (簡單閾值)
+            const color = avg > 100 ? 255 : 0;
+            data[i] = color;     // R
+            data[i + 1] = color; // G
+            data[i + 2] = color; // B
+        }
+        
+        // 將處理後的影像放回 Canvas (為了給 Tesseract 讀)
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = rectWidth;
+        cropCanvas.height = rectHeight;
+        cropCanvas.getContext('2d').putImageData(imageData, 0, 0);
+
+        // 執行 OCR
+        Tesseract.recognize(
+            cropCanvas,
+            'eng', // 使用英文模型
+            { 
+                logger: m => {
+                    if(m.status === 'recognizing text') {
+                        status.innerText = `辨識中... ${Math.round(m.progress * 100)}%`;
+                    }
+                }
+            }
+        ).then(({ data: { text } }) => {
+            // 清理文字 (移除換行、非英數字的雜訊)
+            const cleanText = text.replace(/[^a-zA-Z0-9-]/g, "").trim();
+            
+            if (cleanText.length > 2) { // 太短通常是雜訊
+                const inputEl = document.getElementById("field_" + currentScanFieldId);
+                if (inputEl) {
+                    inputEl.value = cleanText;
+                    inputEl.classList.remove('error-field');
+                    inputEl.classList.add("auto-filled");
+                    setTimeout(() => inputEl.classList.remove("auto-filled"), 2000);
+                }
+                closeOCR();
+            } else {
+                status.innerText = "無法辨識，請再試一次 (請對準文字)";
+            }
+        }).catch(err => {
+            console.error(err);
+            status.innerText = "辨識失敗";
+        });
+    }
+
+    // --- 6. 驗證 ---
+    function validateForm() {
+        const type = document.getElementById("reportType").value;
+        if (!type) { alert("請先選擇報案類型！"); return false; }
+        let isValid = true;
+        const requiredList = requiredRules[type] || [];
+        requiredList.forEach(fieldId => {
+            const inputEl = document.getElementById("field_" + fieldId);
+            if (inputEl) {
+                if (!inputEl.value.trim()) { isValid = false; inputEl.classList.add('error-field'); }
+                else { inputEl.classList.remove('error-field'); }
+            }
+        });
+        if (type === "safety") {
+            const photoInternal = document.getElementById("field_photo_internal");
+            const photo6Sides = document.getElementById("field_photo_6sides");
+            if ((!photoInternal || !photoInternal.value) && (!photo6Sides || !photo6Sides.value)) {
+                isValid = false;
+                if(photoInternal) photoInternal.classList.add('error-field');
+                if(photo6Sides) photo6Sides.classList.add('error-field');
+            } else {
+                if(photoInternal) photoInternal.classList.remove('error-field');
+                if(photo6Sides) photo6Sides.classList.remove('error-field');
+            }
+        }
+        if (!isValid) { alert("請填寫完整資訊!!"); return false; }
+        return true;
+    }
+
+    // --- 7. 複製 ---
+    function copyToClipboard() {
+        if (!validateForm()) return;
+        const typeSelect = document.getElementById("reportType");
+        const typeName = typeSelect.options[typeSelect.selectedIndex].text;
+        let resultText = `【${typeName}】\n`;
+        const visibleInputs = document.querySelectorAll("#formContainer .form-group");
+        visibleInputs.forEach(group => {
+            const fieldId = group.dataset.id;
+            const fieldData = fieldsDB[fieldId];
+            const inputEl = document.getElementById("field_" + fieldId);
+            let val = inputEl.value.trim();
+            resultText += `${fieldData.label}：${val}\n`;
+        });
+        navigator.clipboard.writeText(resultText).then(() => { alert("內容已複製！"); })
+        .catch(err => { alert("複製失敗，請手動選取複製。"); });
+    }
+
+    // --- 8. 存檔 ---
+    async function saveToTxt() {
+        if (!validateForm()) return;
+        const typeSelect = document.getElementById("reportType");
+        const typeName = typeSelect.options[typeSelect.selectedIndex].text;
+        let resultText = `【${typeName}】\n`;
+        const visibleInputs = document.querySelectorAll("#formContainer .form-group");
+        visibleInputs.forEach(group => {
+            const fieldId = group.dataset.id;
+            const fieldData = fieldsDB[fieldId];
+            const inputEl = document.getElementById("field_" + fieldId);
+            let val = inputEl.value.trim();
+            resultText += `${fieldData.label}：${val}\n`;
+        });
+        const snInput = document.getElementById("field_sn");
+        let filename = "維修報案單.txt";
+        if (snInput && snInput.value.trim()) { filename = `維修報案_${snInput.value.trim()}.txt`; }
+
+        if ('showSaveFilePicker' in window) {
+            try {
+                const handle = await window.showSaveFilePicker({
+                    suggestedName: filename,
+                    types: [{ description: 'Text Files', accept: {'text/plain': ['.txt']}, }],
+                });
+                const writable = await handle.createWritable();
+                await writable.write(resultText);
+                await writable.close();
+                return; 
+            } catch (err) { if (err.name !== 'AbortError') console.error(err); else return; }
+        }
+        const blob = new Blob([resultText], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function resetForm() {
+        if(confirm("確定要清除所有內容嗎？")) {
+            document.getElementById("reportType").value = "";
+            document.getElementById("formContainer").innerHTML = "";
+            document.getElementById("txtUpload").value = "";
+            document.getElementById("uploadStatus").innerText = "尚未選擇檔案";
+            document.getElementById("uploadStatus").style.color = "#666";
+            importedData = {};
+        }
+    }
+    
+    window.onload = function() {
+        document.getElementById("reportType").value = "";
+    }
+</script>
+
+</body>
+</html>
